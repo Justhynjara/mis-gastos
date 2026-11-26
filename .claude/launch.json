@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "mis-gastos", "runtimeExecutable": "node", "runtimeArgs": ["servidor.js"], "port": 5173 }
+  ]
+}

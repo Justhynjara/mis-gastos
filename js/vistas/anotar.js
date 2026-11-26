@@ -1,0 +1,134 @@
+// Pantalla principal: anotar un gasto en pocos toques.
+import { listar, guardar, leerAjustes, guardarAjustes, uid } from '../db.js';
+import { parseMonto, formatMonto, hoyLocal, mesDe, totalMes, fijosPendientes,
+  necesitaRespaldo, nombreMes } from '../logica.js';
+import { avisar, esc, MEDIOS } from '../ui.js';
+
+export async function render(cont) {
+  const [movs, categorias, fijos, ajustes] = await Promise.all([
+    listar('movimientos'), listar('categorias'), listar('fijos'), leerAjustes()]);
+  const hoy = hoyLocal();
+  const mes = mesDe(hoy);
+
+  const estado = { digitos: '', categoriaId: null, medio: ajustes.ultimoMedio, fijoId: null };
+
+  cont.innerHTML = `
+    ${necesitaRespaldo(ajustes.ultimoRespaldo, hoy) && movs.length > 0
+      ? '<p class="banda">Hace tiempo que no respaldas tus datos. <a href="#ajustes">Descargar copia</a></p>' : ''}
+    <div class="cabecera">
+      <span class="suave">Gastado en ${nombreMes(mes, false)}</span>
+      <span class="num" id="total"></span>
+    </div>
+    <div class="monto vacio" id="monto" aria-live="polite">$0</div>
+    <div class="categorias" role="group" aria-label="Categoría">
+      ${categorias.map((c) => `<button class="cat" data-cat="${esc(c.id)}" aria-pressed="false">
+        <span class="ico" aria-hidden="true">${esc(c.icono)}</span>${esc(c.nombre)}</button>`).join('')}
+    </div>
+    <div class="segmento" role="group" aria-label="Medio de pago">
+      ${MEDIOS.map((m) => `<button data-medio="${m.id}">${m.nombre}</button>`).join('')}
+    </div>
+    <button class="enlace" id="mas" aria-expanded="false">Más opciones</button>
+    <div class="opciones" id="opciones" hidden>
+      <label>Fecha <input type="date" id="fecha" value="${hoy}" max="9999-12-31"></label>
+      <label id="consumo-l" hidden><span id="consumo-t">Consumo</span> <input id="consumo" inputmode="decimal"></label>
+      <label>Nota <input id="nota" maxlength="120"></label>
+    </div>
+    <div class="teclado" aria-label="Teclado numérico">
+      ${['7', '8', '9', '4', '5', '6', '1', '2', '3', '000', '0', '⌫']
+        .map((k) => `<button data-tecla="${k}" aria-label="${k === '⌫' ? 'Borrar' : k}">${k}</button>`).join('')}
+    </div>
+    <button class="principal" id="guardar" disabled>Guardar</button>
+    <h2>Gastos fijos pendientes</h2>
+    <div id="pendientes"></div>`;
+
+  const $ = (s) => cont.querySelector(s);
+
+  function pintar() {
+    const monto = parseMonto(estado.digitos);
+    $('#monto').textContent = formatMonto(monto ?? 0, ajustes.moneda);
+    $('#monto').classList.toggle('vacio', !monto);
+    for (const b of cont.querySelectorAll('[data-cat]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.cat === estado.categoriaId));
+    }
+    for (const b of cont.querySelectorAll('[data-medio]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.medio === estado.medio));
+    }
+    const cat = categorias.find((c) => c.id === estado.categoriaId);
+    $('#consumo-l').hidden = !cat?.servicio;
+    $('#consumo-t').textContent = `Consumo${cat?.unidad ? ` (${cat.unidad})` : ''}`;
+    $('#guardar').disabled = !monto || !estado.categoriaId;
+  }
+
+  function pintarTotales() {
+    $('#total').textContent = formatMonto(totalMes(movs, mes), ajustes.moneda);
+    const pend = fijosPendientes(fijos, movs, mes);
+    $('#pendientes').innerHTML = pend.length === 0
+      ? `<p class="suave">${fijos.length ? 'Todos los fijos de este mes están anotados.' : 'Agrega tus gastos fijos (gym, streaming, luz…) en Ajustes.'}</p>`
+      : pend.map((f) => {
+        const c = categorias.find((x) => x.id === f.categoriaId);
+        return `<button class="pendiente" data-fijo="${esc(f.id)}">
+          <span aria-hidden="true">${esc(c?.icono ?? '📦')}</span>
+          <span class="txt">${esc(f.nombre)}</span>
+          <span class="num">${formatMonto(f.montoSugerido, ajustes.moneda)}</span></button>`;
+      }).join('');
+  }
+
+  cont.querySelector('.teclado').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-tecla]')?.dataset.tecla;
+    if (!k) return;
+    if (k === '⌫') estado.digitos = estado.digitos.slice(0, -1);
+    else if (estado.digitos.length < 10 && !(estado.digitos === '' && k.startsWith('0'))) estado.digitos += k;
+    pintar();
+  });
+  cont.querySelector('.categorias').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-cat]')?.dataset.cat;
+    if (id) { estado.categoriaId = id; estado.fijoId = null; pintar(); }
+  });
+  cont.querySelector('.segmento').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-medio]')?.dataset.medio;
+    if (id) { estado.medio = id; pintar(); }
+  });
+  $('#mas').addEventListener('click', () => {
+    const abierto = $('#opciones').hidden;
+    $('#opciones').hidden = !abierto;
+    $('#mas').setAttribute('aria-expanded', String(abierto));
+  });
+  $('#pendientes').addEventListener('click', (e) => {
+    const f = fijos.find((x) => x.id === e.target.closest('[data-fijo]')?.dataset.fijo);
+    if (!f) return;
+    Object.assign(estado, { digitos: String(f.montoSugerido || ''), categoriaId: f.categoriaId,
+      medio: f.medio || estado.medio, fijoId: f.id });
+    $('#nota').value = f.nombre;
+    pintar();
+    $('#monto').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // Teclado físico en el computador.
+  cont.addEventListener('keydown', (e) => {
+    if (e.target.matches('input')) return;
+    if (/^\d$/.test(e.key)) { cont.querySelector(`[data-tecla="${e.key}"]`)?.click(); }
+    else if (e.key === 'Backspace') { cont.querySelector('[data-tecla="⌫"]').click(); }
+  });
+
+  $('#guardar').addEventListener('click', async () => {
+    const monto = parseMonto(estado.digitos);
+    if (!monto || !estado.categoriaId) return;
+    const consumoTxt = $('#consumo').value.replace(',', '.').trim();
+    const consumo = consumoTxt && !$('#consumo-l').hidden ? Number(consumoTxt) : null;
+    const mov = { id: uid(), tipo: 'gasto', monto, categoriaId: estado.categoriaId, medio: estado.medio,
+      fecha: $('#fecha').value || hoy, nota: $('#nota').value.trim(),
+      consumo: Number.isFinite(consumo) ? consumo : null, fijoId: estado.fijoId };
+    $('#guardar').disabled = true;
+    await guardar('movimientos', mov);
+    await guardarAjustes({ ultimoMedio: estado.medio });
+    movs.push(mov);
+    Object.assign(estado, { digitos: '', categoriaId: null, fijoId: null });
+    $('#nota').value = ''; $('#consumo').value = ''; $('#fecha').value = hoy;
+    pintar(); pintarTotales();
+    avisar(`Guardado: ${formatMonto(monto, ajustes.moneda)}`);
+  });
+
+  pintar();
+  pintarTotales();
+  cont.focus();
+}
