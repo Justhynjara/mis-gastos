@@ -54,3 +54,68 @@ export function nombreMes(mes, conAnio = true) {
   const [a, m] = mes.split('-').map(Number);
   return conAnio ? `${NOMBRES_MES[m - 1]} ${a}` : NOMBRES_MES[m - 1];
 }
+
+const gastosDelMes = (movs, mes) => movs.filter((m) => m.tipo === 'gasto' && mesDe(m.fecha) === mes);
+
+/** Suma de gastos del mes (los pagos de tarjeta no cuentan). */
+export function totalMes(movs, mes) {
+  return gastosDelMes(movs, mes).reduce((s, m) => s + m.monto, 0);
+}
+
+/** [{categoriaId, total}] del mes, de mayor a menor. */
+export function totalesPorCategoria(movs, mes) {
+  const totales = new Map();
+  for (const m of gastosDelMes(movs, mes)) {
+    totales.set(m.categoriaId, (totales.get(m.categoriaId) ?? 0) + m.monto);
+  }
+  return [...totales].map(([categoriaId, total]) => ({ categoriaId, total }))
+    .sort((a, b) => b.total - a.total);
+}
+
+/** Gastado con tarjeta de crédito menos lo pagado. Negativo = saldo a favor. */
+export function saldoTarjeta(movs) {
+  let saldo = 0;
+  for (const m of movs) {
+    if (m.tipo === 'gasto' && m.medio === 'credito') saldo += m.monto;
+    else if (m.tipo === 'pago_tarjeta') saldo -= m.monto;
+  }
+  return saldo;
+}
+
+/** Últimos nMeses de un servicio (más antiguo primero), con variación vs. mes anterior. */
+export function historialServicio(movs, categoriaId, hastaMes, nMeses = 6) {
+  const porMes = new Map();
+  for (const m of movs) {
+    if (m.tipo !== 'gasto' || m.categoriaId !== categoriaId) continue;
+    const mes = mesDe(m.fecha);
+    const e = porMes.get(mes) ?? { monto: 0, consumo: null };
+    e.monto += m.monto;
+    if (typeof m.consumo === 'number') e.consumo = (e.consumo ?? 0) + m.consumo;
+    porMes.set(mes, e);
+  }
+  const meses = [];
+  let mes = hastaMes;
+  for (let i = 0; i < nMeses; i++) { meses.unshift(mes); mes = mesAnterior(mes); }
+  return meses.map((mes) => {
+    const actual = porMes.get(mes) ?? { monto: 0, consumo: null };
+    const previo = porMes.get(mesAnterior(mes));
+    const variacionPct = previo && previo.monto > 0
+      ? Math.round(((actual.monto - previo.monto) / previo.monto) * 1000) / 10
+      : null;
+    return { mes, monto: actual.monto, consumo: actual.consumo, variacionPct };
+  });
+}
+
+/** Gastos fijos que todavía no tienen un movimiento asociado en el mes. */
+export function fijosPendientes(fijos, movs, mes) {
+  const pagados = new Set(movs.filter((m) => m.fijoId && mesDe(m.fecha) === mes).map((m) => m.fijoId));
+  return fijos.filter((f) => !pagados.has(f.id));
+}
+
+const diaUTC = (fecha) => { const [a, m, d] = fecha.split('-').map(Number); return Date.UTC(a, m - 1, d); };
+
+/** true si nunca se respaldó o pasaron más de `dias` días desde el último respaldo. */
+export function necesitaRespaldo(ultimoRespaldo, hoy, dias = 14) {
+  if (!ultimoRespaldo) return true;
+  return (diaUTC(hoy) - diaUTC(ultimoRespaldo)) / 86400000 > dias;
+}
