@@ -9,7 +9,11 @@ const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const PUERTO = Number(process.env.PORT) || 5173;
 
+// Para probar con señal débil: si existe el archivo .lento, cada respuesta se demora 5 segundos.
+const lento = async () => { try { await readFile(join(RAIZ, '.lento')); await new Promise((r) => setTimeout(r, 5000)); } catch {} };
+
 createServer(async (req, res) => {
+  await lento();
   const ruta = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const archivo = normalize(join(RAIZ, ruta.endsWith('/') ? ruta + 'index.html' : ruta));
   if (!archivo.startsWith(normalize(RAIZ))) { res.writeHead(403).end(); return; }

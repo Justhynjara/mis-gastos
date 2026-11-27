@@ -1,7 +1,9 @@
 // Service worker: guarda los archivos de la app para que funcione sin internet.
-// Estrategia "red primero": con internet siempre trae la versión nueva (y la guarda);
-// sin internet usa la copia guardada. Así nunca queda pegada en una versión vieja.
-const VERSION = 'gastos-v6';
+// Estrategia "red primero con tiempo límite": con buena conexión trae la versión nueva (y la guarda);
+// sin internet, o si internet no responde en ESPERA_MS (señal débil), abre al instante con la copia guardada.
+const VERSION = 'gastos-v8';
+// Cuánto esperar a internet antes de abrir con la copia guardada.
+const ESPERA_MS = 1500;
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icono.svg', 'icons/icono-192.png', 'icons/icono-512.png',
@@ -26,12 +28,25 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    try {
-      const resp = await fetch(req, { cache: 'no-cache' });
+    // Siempre se pide la versión nueva; cuando llega, se guarda para la próxima vez.
+    const red = fetch(req, { cache: 'no-cache' }).then((resp) => {
       if (resp.ok) cache.put(req, resp.clone());
       return resp;
-    } catch {
-      return (await cache.match(req, { ignoreSearch: true })) ?? Response.error();
-    }
+    });
+    e.waitUntil(red.then(() => {}, () => {}));
+    const guardada = await cache.match(req, { ignoreSearch: true });
+    if (!guardada) return red.catch(() => Response.error());
+    // Si hace poco internet estuvo lento, no se vuelve a esperar: copia al instante.
+    if (Date.now() < redLentaHasta) return guardada;
+    // Con copia guardada: si internet no responde en ESPERA_MS (señal débil) o falla, se usa la copia.
+    const espera = new Promise((ok) => setTimeout(() => {
+      redLentaHasta = Date.now() + RECORDAR_LENTA_MS;
+      ok(guardada);
+    }, ESPERA_MS));
+    return Promise.race([red.catch(() => guardada), espera]);
   })());
 });
+
+// Los archivos de la app se cargan en cadena; sin esto, la espera se sumaría en cada eslabón.
+const RECORDAR_LENTA_MS = 10000;
+let redLentaHasta = 0;
