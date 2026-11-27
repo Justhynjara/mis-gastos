@@ -63,12 +63,14 @@ export async function confirmar(texto, aceptar = 'Aceptar') {
 }
 
 /** Editar o borrar un movimiento. Resuelve 'guardado', 'borrado' o null. */
-export async function editarMovimiento(mov, categorias) {
+export async function editarMovimiento(mov, categorias, tarjetas = [TARJETA_DEFECTO]) {
   const esPago = mov.tipo === 'pago_tarjeta';
   const opcionesCat = categorias.map((c) =>
     `<option value="${esc(c.id)}" ${c.id === mov.categoriaId ? 'selected' : ''}>${esc(c.icono)} ${esc(c.nombre)}</option>`).join('');
   const opcionesMedio = MEDIOS.map((m) =>
     `<option value="${m.id}" ${m.id === mov.medio ? 'selected' : ''}>${m.nombre}</option>`).join('');
+  const opcionesTarjeta = tarjetas.map((t) =>
+    `<option value="${esc(t.id)}" ${t.id === (mov.tarjetaId || TARJETA_DEFECTO.id) ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('');
   let datos = null;
   const r = await dialogo(`
     <h2 style="margin-top:0">${esPago ? 'Pago de tarjeta' : 'Editar gasto'}</h2>
@@ -76,6 +78,10 @@ export async function editarMovimiento(mov, categorias) {
       <label>Monto <input name="monto" inputmode="numeric" value="${mov.monto}" required></label>
       ${esPago ? '' : `<label>Categoría <select name="categoriaId">${opcionesCat}</select></label>
       <label>Medio de pago <select name="medio">${opcionesMedio}</select></label>`}
+      <div class="solo-credito" ${esPago || mov.medio === 'credito' ? '' : 'hidden'} style="display:grid;gap:12px">
+        <label>Tarjeta <select name="tarjetaId">${opcionesTarjeta}</select></label>
+        ${esPago ? '' : `<label>Cuotas <input name="cuotas" type="number" min="1" max="48" inputmode="numeric" value="${mov.cuotas || 1}"></label>`}
+      </div>
       <label>Fecha <input name="fecha" type="date" value="${esc(mov.fecha)}" required></label>
       ${esPago ? '' : `<label>Consumo (opcional) <input name="consumo" inputmode="decimal" value="${mov.consumo ?? ''}"></label>`}
       <label>Nota <input name="nota" value="${esc(mov.nota)}"></label>
@@ -86,14 +92,21 @@ export async function editarMovimiento(mov, categorias) {
       <button class="secundario" value="cancelar" formnovalidate>Cancelar</button>
       <button class="secundario" value="guardar">Guardar cambios</button>
     </div>`, (d) => {
+    d.querySelector('[name=medio]')?.addEventListener('change', (e) => {
+      d.querySelector('.solo-credito').hidden = e.target.value !== 'credito';
+    });
     d.querySelector('form').addEventListener('submit', (e) => {
       if (e.submitter?.value !== 'guardar') return;
       const f = new FormData(e.target);
       const monto = parseMonto(f.get('monto'));
       if (!monto) { e.preventDefault(); d.querySelector('#error').hidden = false; return; }
       const consumo = f.get('consumo') ? Number(String(f.get('consumo')).replace(',', '.')) : null;
+      const medio = esPago ? mov.medio : f.get('medio');
+      const cuotas = Math.min(48, Math.max(1, parseInt(f.get('cuotas'), 10) || 1));
       datos = { ...mov, monto, fecha: f.get('fecha'), nota: f.get('nota').trim(),
-        ...(esPago ? {} : { categoriaId: f.get('categoriaId'), medio: f.get('medio'),
+        tarjetaId: esPago || medio === 'credito' ? f.get('tarjetaId') : null,
+        ...(esPago ? {} : { categoriaId: f.get('categoriaId'), medio,
+          cuotas: medio === 'credito' ? cuotas : 1,
           consumo: Number.isFinite(consumo) ? consumo : null }) };
     });
   });
@@ -119,3 +132,14 @@ export function aplicarTema(tema = temaElegido) {
 }
 export const temaActual = () => temaElegido;
 consultaOscuro.addEventListener('change', () => { if (temaElegido === 'sistema') aplicarTema('sistema'); });
+
+// ---------- Tarjetas de crédito ----------
+export const TARJETA_DEFECTO = { id: 'principal', nombre: 'Tarjeta principal' };
+/** Lista de tarjetas guardadas en ajustes (siempre hay al menos la principal). */
+export function tarjetasDe(ajustes) {
+  return ajustes.tarjetas?.length ? ajustes.tarjetas : [TARJETA_DEFECTO];
+}
+export function nombreTarjeta(ajustes, id) {
+  const lista = tarjetasDe(ajustes);
+  return (lista.find((t) => t.id === (id || TARJETA_DEFECTO.id)) ?? lista[0]).nombre;
+}

@@ -21,8 +21,11 @@ async function mostrar() {
     else a.removeAttribute('aria-current');
   }
   const vista = await VISTAS[ruta]();
-  app.innerHTML = '';
-  await vista.render(app);
+  // Cada pantalla dibuja en su propio contenedor: si una pantalla anterior termina de
+  // redibujarse tarde, lo hace en un contenedor que ya no está en la página.
+  const cont = document.createElement('div');
+  app.replaceChildren(cont);
+  await vista.render(cont);
 }
 
 async function iniciar() {

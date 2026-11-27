@@ -2,7 +2,8 @@
 import { listar, guardar, borrar, leerAjustes, guardarAjustes, reemplazarTodo, uid } from '../db.js';
 import { formatMonto, parseMonto, hoyLocal } from '../logica.js';
 import { exportar, importar } from '../respaldo.js';
-import { esc, avisar, dialogo, confirmar, MEDIOS, nombreMedio, estiloCat, aplicarTema, temaActual } from '../ui.js';
+import { esc, avisar, dialogo, confirmar, MEDIOS, nombreMedio, estiloCat, aplicarTema, temaActual,
+  tarjetasDe, TARJETA_DEFECTO } from '../ui.js';
 
 export async function render(cont) {
   const [movs, categorias, fijos, ajustes] = await Promise.all([
@@ -27,6 +28,13 @@ export async function render(cont) {
           Restaurar copia<input type="file" id="importar" accept=".json,application/json" hidden></label>
       </div>
     </section>
+
+    <h2>Tarjetas de crédito</h2>
+    <ul class="lista">${tarjetasDe(ajustes).map((t) => `<li><button class="fila" data-tarjeta="${esc(t.id)}" style="--c:#C9A45C">
+      <span class="ico" aria-hidden="true">💳</span>
+      <span class="txt">${esc(t.nombre)}<small>${movs.filter((m) => (m.tarjetaId || TARJETA_DEFECTO.id) === t.id && (m.medio === 'credito' || m.tipo === 'pago_tarjeta')).length} movimientos</small></span>
+      </button></li>`).join('')}</ul>
+    <p><button class="secundario" id="nueva-tarjeta">Agregar tarjeta</button></p>
 
     <h2>Gastos fijos mensuales</h2>
     ${fijos.length ? `<ul class="lista">${fijos.map((f) => `<li><button class="fila" data-fijo="${esc(f.id)}" ${estiloCat(f.categoriaId)}>
@@ -89,6 +97,46 @@ export async function render(cont) {
     }
     recargar();
   });
+
+  // Tarjetas de crédito (se guardan en ajustes.tarjetas)
+  const editarTarjeta = async (t) => {
+    const lista = tarjetasDe(ajustes).map((x) => ({ ...x }));
+    const nueva = !t;
+    let nombre = null;
+    const r = await dialogo(`<h2 style="margin-top:0">${nueva ? 'Nueva tarjeta' : 'Editar tarjeta'}</h2>
+      <div class="opciones">
+        <label>Nombre <input name="nombre" value="${esc(t?.nombre ?? '')}" placeholder="Visa, Mastercard, CMR…" required maxlength="24"></label>
+      </div>
+      <div class="acciones">
+        ${nueva ? '' : '<button class="secundario peligro" value="borrar" formnovalidate>Borrar</button>'}
+        <button class="secundario" value="cancelar" formnovalidate>Cancelar</button>
+        <button class="secundario" value="guardar">Guardar</button>
+      </div>`, (d) => d.querySelector('form').addEventListener('submit', (e) => {
+      if (e.submitter?.value === 'guardar') nombre = new FormData(e.target).get('nombre').trim();
+    }));
+    if (r === 'guardar' && nombre) {
+      if (nueva) lista.push({ id: uid(), nombre });
+      else lista.find((x) => x.id === t.id).nombre = nombre;
+      await guardarAjustes({ tarjetas: lista });
+      avisar('Tarjeta guardada');
+    }
+    if (r === 'borrar') {
+      const usos = movs.filter((m) => (m.tarjetaId || TARJETA_DEFECTO.id) === t.id && (m.medio === 'credito' || m.tipo === 'pago_tarjeta')).length;
+      if (lista.length === 1) {
+        await dialogo('<p>Necesitas al menos una tarjeta. Puedes renombrarla.</p><div class="acciones"><button class="secundario" value="ok">Entendido</button></div>');
+      } else if (usos > 0) {
+        await dialogo(`<p>No se puede borrar: ${usos} movimientos usan esta tarjeta. Puedes renombrarla en su lugar.</p>
+          <div class="acciones"><button class="secundario" value="ok">Entendido</button></div>`);
+      } else if (await confirmar(`¿Borrar la tarjeta "${t.nombre}"?`, 'Borrar')) {
+        await guardarAjustes({ tarjetas: lista.filter((x) => x.id !== t.id) });
+        avisar('Tarjeta borrada');
+      }
+    }
+    recargar();
+  };
+  $('#nueva-tarjeta').addEventListener('click', () => editarTarjeta(null));
+  cont.querySelectorAll('[data-tarjeta]').forEach((b) =>
+    b.addEventListener('click', () => editarTarjeta(tarjetasDe(ajustes).find((t) => t.id === b.dataset.tarjeta))));
 
   // Gastos fijos
   const editarFijo = async (fijo) => {

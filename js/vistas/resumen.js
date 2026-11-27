@@ -1,15 +1,17 @@
 // Resumen del mes: anillo por categoría, ranking y lista de movimientos.
 import { listar, leerAjustes } from '../db.js';
 import { formatMonto, hoyLocal, mesDe, mesAnterior, mesSiguiente, nombreMes,
-  totalMes, totalesPorCategoria, diasDelMes, proyeccionMes, compararCategorias } from '../logica.js';
-import { esc, nombreMedio, editarMovimiento, avisar, colorCategoria, estiloCat } from '../ui.js';
+  totalMes, totalesPorCategoria, diasDelMes, proyeccionMes, compararCategorias, expandirCuotas } from '../logica.js';
+import { esc, nombreMedio, editarMovimiento, avisar, colorCategoria, estiloCat, tarjetasDe, nombreTarjeta } from '../ui.js';
 import { anillo } from '../grafico.js';
 
 let mesVisto = null;
 
 export async function render(cont) {
-  const [movs, categorias, ajustes] = await Promise.all([
+  const [movsRaw, categorias, ajustes] = await Promise.all([
     listar('movimientos'), listar('categorias'), leerAjustes()]);
+  // Las compras en cuotas cuentan una cuota por mes.
+  const movs = expandirCuotas(movsRaw).sort((a, b) => b.fecha.localeCompare(a.fecha));
   const mesActual = mesDe(hoyLocal());
   const pedido = sessionStorage.getItem('mesResumen');
   if (pedido) { mesVisto = pedido; sessionStorage.removeItem('mesResumen'); }
@@ -65,7 +67,7 @@ export async function render(cont) {
       const d = Number(m.fecha.slice(8));
       return `<li><button class="fila" data-id="${esc(m.id)}" aria-label="Editar ${esc(c.nombre)}" ${esPago ? 'style="--c:#6B7385"' : estiloCat(m.categoriaId)}>
         <span class="ico" aria-hidden="true">${esc(c.icono)}</span>
-        <span class="txt">${esc(m.nota || c.nombre)}<small>${d} de ${nombreMes(mes, false)} · ${esPago ? 'no cuenta como gasto' : nombreMedio(m.medio)}</small></span>
+        <span class="txt">${esc(m.nota || c.nombre)}<small>${d} de ${nombreMes(mes, false)} · ${esPago ? `pago ${esc(nombreTarjeta(ajustes, m.tarjetaId))}, no es gasto` : m.medio === 'credito' ? esc(nombreTarjeta(ajustes, m.tarjetaId)) + (m.cuotasTotal ? ` · cuota ${m.cuotaNum}/${m.cuotasTotal}` : '') : nombreMedio(m.medio)}</small></span>
         <span class="num ${esPago ? 'suave' : ''}">${esPago ? '' : '−'}${fm(m.monto)}</span></button></li>`;
     }).join('')}</ul>` : ''}`;
 
@@ -76,9 +78,10 @@ export async function render(cont) {
   cont.querySelector('#ant').addEventListener('click', () => { mesVisto = mesAnterior(mes); render(cont); });
   cont.querySelector('#sig').addEventListener('click', () => { mesVisto = mesSiguiente(mes); render(cont); });
   cont.querySelector('#movs')?.addEventListener('click', async (e) => {
-    const mov = movs.find((m) => m.id === e.target.closest('[data-id]')?.dataset.id);
+    const virtual = movs.find((m) => m.id === e.target.closest('[data-id]')?.dataset.id);
+    const mov = virtual && movsRaw.find((m) => m.id === (virtual.origenId ?? virtual.id));
     if (!mov) return;
-    const r = await editarMovimiento(mov, categorias);
+    const r = await editarMovimiento(mov, categorias, tarjetasDe(ajustes));
     if (r) { avisar(r === 'borrado' ? 'Borrado' : 'Cambios guardados'); render(cont); }
   });
 }

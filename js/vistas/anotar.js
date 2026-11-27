@@ -1,8 +1,8 @@
 // Pantalla principal: anotar un gasto en pocos toques.
 import { listar, guardar, leerAjustes, guardarAjustes, uid } from '../db.js';
 import { parseMonto, formatMonto, hoyLocal, mesDe, totalMes, fijosPendientes,
-  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia, mesAnterior } from '../logica.js';
-import { avisar, esc, MEDIOS, estiloCat } from '../ui.js';
+  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia, mesAnterior, expandirCuotas } from '../logica.js';
+import { avisar, esc, MEDIOS, estiloCat, tarjetasDe } from '../ui.js';
 
 let tecladoFisico = null;
 
@@ -12,7 +12,11 @@ export async function render(cont) {
   const hoy = hoyLocal();
   const mes = mesDe(hoy);
 
-  const estado = { digitos: '', categoriaId: null, medio: ajustes.ultimoMedio, fijoId: null };
+  const tarjetas = tarjetasDe(ajustes);
+  const tarjetaInicial = tarjetas.some((t) => t.id === ajustes.ultimaTarjeta) ? ajustes.ultimaTarjeta : tarjetas[0].id;
+  const estado = { digitos: '', categoriaId: null, medio: ajustes.ultimoMedio, fijoId: null,
+    tarjetaId: tarjetaInicial, cuotas: 1 };
+  const movsV = () => expandirCuotas(movs);
 
   cont.innerHTML = `
     <header class="saludo"><b>${saludo()}</b><span>${fechaLarga()}</span></header>
@@ -32,7 +36,15 @@ export async function render(cont) {
     <div class="segmento" role="group" aria-label="Medio de pago">
       ${MEDIOS.map((m) => `<button data-medio="${m.id}">${m.nombre}</button>`).join('')}
     </div>
-    <button class="enlace" id="mas" aria-expanded="false">Más opciones</button>
+    <div class="fila-opciones">
+      <button class="enlace" id="mas" aria-expanded="false">Más opciones</button>
+      <span class="credito-opc" id="credito-opc" hidden>
+        ${tarjetas.length > 1 ? `<select class="pildora" id="tarjeta" aria-label="Tarjeta">${tarjetas.map((t) => `<option value="${esc(t.id)}">${esc(t.nombre)}</option>`).join('')}</select>` : ''}
+        <select class="pildora" id="cuotas" aria-label="Cuotas">
+          ${[1, 2, 3, 4, 6, 10, 12, 18, 24, 36, 48].map((n) => `<option value="${n}">${n === 1 ? 'Sin cuotas' : `${n} cuotas`}</option>`).join('')}
+        </select>
+      </span>
+    </div>
     <div class="opciones" id="opciones" hidden>
       <label>Fecha <input type="date" id="fecha" value="${hoy}" max="9999-12-31"></label>
       <label id="consumo-l" hidden><span id="consumo-t">Consumo</span> <input id="consumo" inputmode="decimal"></label>
@@ -47,6 +59,9 @@ export async function render(cont) {
     <div id="pendientes" class="pendientes"></div>`;
 
   const $ = (s) => cont.querySelector(s);
+
+  $('#cuotas').addEventListener('change', (e) => { estado.cuotas = Number(e.target.value); pintar(); });
+  $('#tarjeta')?.addEventListener('change', (e) => { estado.tarjetaId = e.target.value; pintar(); });
 
   cont.querySelector('.resumen-listo')?.addEventListener('click', (e) => {
     sessionStorage.setItem('mesResumen', e.currentTarget.dataset.mes);
@@ -65,15 +80,23 @@ export async function render(cont) {
     }
     const cat = categorias.find((c) => c.id === estado.categoriaId);
     const medio = MEDIOS.find((m) => m.id === estado.medio)?.nombre ?? '';
-    $('#monto-sub').textContent = cat ? `${cat.nombre} · ${medio}` : 'Elige una categoría';
+    const esCredito = estado.medio === 'credito';
+    $('#credito-opc').hidden = !esCredito;
+    if ($('#tarjeta')) $('#tarjeta').value = estado.tarjetaId;
+    $('#cuotas').value = String(estado.cuotas);
+    let sub = cat ? `${cat.nombre} · ${medio}` : 'Elige una categoría';
+    if (cat && esCredito && estado.cuotas > 1 && monto) {
+      sub += ` · ${estado.cuotas} cuotas de ${formatMonto(Math.floor(monto / estado.cuotas), ajustes.moneda)}`;
+    }
+    $('#monto-sub').textContent = sub;
     $('#consumo-l').hidden = !cat?.servicio;
     $('#consumo-t').textContent = `Consumo${cat?.unidad ? ` (${cat.unidad})` : ''}`;
     $('#guardar').disabled = !monto || !estado.categoriaId;
   }
 
   function pintarTotales() {
-    animarMonto($('#total'), totalMes(movs, mes), ajustes.moneda);
-    const dias = gastoPorDia(movs, mes);
+    animarMonto($('#total'), totalMes(movsV(), mes), ajustes.moneda);
+    const dias = gastoPorDia(movsV(), mes);
     const maxDia = Math.max(1, ...dias);
     const diaHoy = Number(hoy.slice(8));
     $('#barras').innerHTML = dias.map((v, i) => {
@@ -145,17 +168,19 @@ export async function render(cont) {
     // Si la persona no eligió otra fecha, se usa el día de AHORA (la app puede quedar abierta pasada la medianoche).
     const elegida = $('#fecha').value;
     const fecha = elegida && elegida !== hoy ? elegida : hoyLocal();
+    const credito = estado.medio === 'credito';
     const mov = { id: uid(), tipo: 'gasto', monto, categoriaId: estado.categoriaId, medio: estado.medio,
+      tarjetaId: credito ? estado.tarjetaId : null, cuotas: credito ? estado.cuotas : 1,
       fecha, nota: $('#nota').value.trim(),
       consumo: Number.isFinite(consumo) ? consumo : null, fijoId: estado.fijoId };
     $('#guardar').disabled = true;
     await guardar('movimientos', mov);
-    await guardarAjustes({ ultimoMedio: estado.medio });
+    await guardarAjustes({ ultimoMedio: estado.medio, ...(credito ? { ultimaTarjeta: estado.tarjetaId } : {}) });
     navigator.vibrate?.(12);
     avisar(`Guardado: ${formatMonto(monto, ajustes.moneda)}`);
     if (hoyLocal() !== hoy) { render(cont); return; } // cambió el día o el mes: redibujar todo
     movs.push(mov);
-    Object.assign(estado, { digitos: '', categoriaId: null, fijoId: null });
+    Object.assign(estado, { digitos: '', categoriaId: null, fijoId: null, cuotas: 1 });
     $('#nota').value = ''; $('#consumo').value = ''; $('#fecha').value = hoy;
     pintar(); pintarTotales();
   });

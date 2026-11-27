@@ -176,3 +176,63 @@ export function compararCategorias(movs, mes) {
       ? pctEntero(d.consumoActual, d.consumoAnterior) : null,
   })).sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia));
 }
+
+// ---------- Tarjetas y cuotas ----------
+export const TARJETA_PRINCIPAL = 'principal';
+const indiceMes = (mes) => { const [a, m] = mes.split('-').map(Number); return a * 12 + (m - 1); };
+const mesDesdeIndice = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+const nCuotas = (m) => (m.tipo === 'gasto' && m.medio === 'credito' && Number.isInteger(m.cuotas) && m.cuotas > 1 ? m.cuotas : 1);
+
+/** Monto de cada cuota: partes iguales y la diferencia en la última. */
+function montosCuotas(monto, n) {
+  const base = Math.floor(monto / n);
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? monto - base * (n - 1) : base));
+}
+
+/**
+ * Convierte cada compra en cuotas en un movimiento por mes (la primera cuota en el mes de la compra).
+ * Los demás movimientos quedan iguales. Úsalo antes de calcular totales mensuales.
+ */
+export function expandirCuotas(movs) {
+  const res = [];
+  for (const m of movs) {
+    const n = nCuotas(m);
+    if (n === 1) { res.push(m); continue; }
+    const inicio = indiceMes(mesDe(m.fecha));
+    const dia = Number(m.fecha.slice(8));
+    montosCuotas(m.monto, n).forEach((monto, k) => {
+      const mes = mesDesdeIndice(inicio + k);
+      const d = String(Math.min(dia, diasDelMes(mes))).padStart(2, '0');
+      res.push({ ...m, id: `${m.id}#${k + 1}`, origenId: m.id, monto, fecha: `${mes}-${d}`,
+        cuotaNum: k + 1, cuotasTotal: n });
+    });
+  }
+  return res;
+}
+
+/** Deuda por tarjeta: {tarjetaId: saldo}. Lo anotado sin tarjeta cuenta como la principal. */
+export function saldoPorTarjeta(movs) {
+  const saldos = {};
+  for (const m of movs) {
+    const t = m.tarjetaId || TARJETA_PRINCIPAL;
+    if (m.tipo === 'gasto' && m.medio === 'credito') saldos[t] = (saldos[t] ?? 0) + m.monto;
+    else if (m.tipo === 'pago_tarjeta') saldos[t] = (saldos[t] ?? 0) - m.monto;
+  }
+  return saldos;
+}
+
+/** Compras en cuotas que aún tienen cuotas después del mes dado. */
+export function cuotasPendientes(movs, mes) {
+  const actual = indiceMes(mes);
+  const res = [];
+  for (const m of movs) {
+    const n = nCuotas(m);
+    if (n === 1) continue;
+    const pagadas = actual - indiceMes(mesDe(m.fecha)) + 1;
+    if (pagadas < 1 || pagadas >= n) continue;
+    const montos = montosCuotas(m.monto, n);
+    res.push({ mov: m, pagadas, restantes: n - pagadas, cuotaMonto: montos[pagadas],
+      montoRestante: montos.slice(pagadas).reduce((s, x) => s + x, 0) });
+  }
+  return res;
+}

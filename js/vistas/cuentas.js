@@ -1,6 +1,6 @@
 // Cuentas básicas (luz, agua…): historial de 6 meses y variación vs. mes anterior.
 import { listar, leerAjustes } from '../db.js';
-import { formatMonto, hoyLocal, mesDe, historialServicio, nombreMes } from '../logica.js';
+import { formatMonto, hoyLocal, mesDe, historialServicio, nombreMes, expandirCuotas } from '../logica.js';
 import { esc, colorCategoria, estiloCat } from '../ui.js';
 import { area } from '../grafico.js';
 
@@ -15,8 +15,9 @@ function variacion(h) {
 }
 
 export async function render(cont) {
-  const [movs, categorias, ajustes] = await Promise.all([
+  const [movsRaw, categorias, ajustes] = await Promise.all([
     listar('movimientos'), listar('categorias'), leerAjustes()]);
+  const movs = expandirCuotas(movsRaw);
   const mes = mesDe(hoyLocal());
   const servicios = categorias.filter((c) => c.servicio);
 
