@@ -1,7 +1,7 @@
 // Resumen del mes: anillo por categoría, ranking y lista de movimientos.
 import { listar, leerAjustes } from '../db.js';
 import { formatMonto, hoyLocal, mesDe, mesAnterior, mesSiguiente, nombreMes,
-  totalMes, totalesPorCategoria, diasDelMes, proyeccionMes } from '../logica.js';
+  totalMes, totalesPorCategoria, diasDelMes, proyeccionMes, compararCategorias } from '../logica.js';
 import { esc, nombreMedio, editarMovimiento, avisar, colorCategoria, estiloCat } from '../ui.js';
 import { anillo } from '../grafico.js';
 
@@ -11,6 +11,8 @@ export async function render(cont) {
   const [movs, categorias, ajustes] = await Promise.all([
     listar('movimientos'), listar('categorias'), leerAjustes()]);
   const mesActual = mesDe(hoyLocal());
+  const pedido = sessionStorage.getItem('mesResumen');
+  if (pedido) { mesVisto = pedido; sessionStorage.removeItem('mesResumen'); }
   mesVisto ??= mesActual;
   const mes = mesVisto;
   const cat = (id) => categorias.find((c) => c.id === id) ?? { nombre: 'Sin categoría', icono: '📦' };
@@ -50,6 +52,7 @@ export async function render(cont) {
       <div class="dona-centro"><span class="num">${fm(total)}</span><small>${comparacion || 'gastado este mes'}</small></div>
     </div>
     ${stats}
+    ${resumenMensual(movs, mes, esActual, cat, fm)}
     ${totales.length === 0 ? '<p class="vacio-lista">No hay gastos en este mes. Anota uno en la pestaña Anotar.</p>'
       : `<ul class="lista">${totales.map((t) => `<li><div class="item" ${estiloCat(t.categoriaId)}>
         <span class="ico" aria-hidden="true">${esc(cat(t.categoriaId).icono)}</span>
@@ -78,4 +81,60 @@ export async function render(cont) {
     const r = await editarMovimiento(mov, categorias);
     if (r) { avisar(r === 'borrado' ? 'Borrado' : 'Cambios guardados'); render(cont); }
   });
+}
+
+const fmtNum = (n) => new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 }).format(n);
+
+/** Frases del tipo "Luz subió 34%" comparando cada categoría con el mes anterior. */
+function resumenMensual(movs, mes, esActual, cat, fm) {
+  const previo = mesAnterior(mes);
+  const nPrevio = nombreMes(previo, false);
+  const cambios = compararCategorias(movs, mes).filter((c) => c.diferencia !== 0 || c.actual > 0);
+  const huboPrevio = cambios.some((c) => c.anterior > 0);
+
+  const cabecera = `<div class="resumen-cab">
+      <div><b>Resumen de ${nombreMes(mes, false)}</b><small>Comparado con ${nPrevio}${esActual ? ' · mes en curso' : ''}</small></div>
+    </div>`;
+
+  if (!huboPrevio) {
+    return `<section class="panel resumen-mes">${cabecera}
+      <p class="suave" style="margin:10px 0 0">Cuando tengas gastos en dos meses seguidos, aquí verás qué subió y qué bajó.</p></section>`;
+  }
+
+  const filas = cambios.map((c) => {
+    const { nombre, icono, unidad } = cat(c.categoriaId);
+    let frase; let etiqueta; let detalle;
+    if (c.variacionPct === null) {
+      frase = `<b>${esc(nombre)}</b> es nuevo este mes`;
+      etiqueta = '<span class="etiqueta neutra">Nuevo</span>';
+      detalle = `${fm(c.actual)} · en ${nPrevio} no tuviste gastos aquí`;
+    } else if (c.actual === 0) {
+      frase = esActual ? `<b>${esc(nombre)}</b>: aún sin gastos` : `<b>${esc(nombre)}</b>: sin gastos este mes`;
+      etiqueta = '<span class="etiqueta neutra">—</span>';
+      detalle = `En ${nPrevio}: ${fm(c.anterior)}`;
+    } else if (c.variacionPct === 0) {
+      frase = `<b>${esc(nombre)}</b> se mantuvo igual`;
+      etiqueta = '<span class="etiqueta neutra">0%</span>';
+      detalle = fm(c.actual);
+    } else {
+      const sube = c.variacionPct > 0;
+      frase = `<b>${esc(nombre)}</b> ${sube ? 'subió' : 'bajó'} un ${Math.abs(c.variacionPct)}%`;
+      etiqueta = `<span class="etiqueta ${sube ? 'sube' : 'baja'}">${sube ? '▲' : '▼'} ${Math.abs(c.variacionPct)}%</span>`;
+      detalle = `${fm(c.anterior)} → ${fm(c.actual)} (${sube ? '+' : '−'}${fm(Math.abs(c.diferencia))})`;
+    }
+    let extra = '';
+    if (c.variacionConsumoPct !== null) {
+      const u = unidad ? ` ${esc(unidad)}` : '';
+      extra = `<span class="consumo">Consumo: ${fmtNum(c.consumoAnterior)} → ${fmtNum(c.consumoActual)}${u} (${c.variacionConsumoPct > 0 ? '+' : ''}${c.variacionConsumoPct}%)</span>`;
+      if (c.variacionPct !== null && c.variacionPct - c.variacionConsumoPct >= 5) {
+        extra += '<span class="consumo alerta">Pagaste más de lo que subió tu consumo: puede que haya subido la tarifa.</span>';
+      }
+    }
+    return `<li ${estiloCat(c.categoriaId)}>
+      <span class="ico" aria-hidden="true">${esc(icono)}</span>
+      <span class="txt">${frase}<small>${detalle}</small>${extra}</span>
+      ${etiqueta}</li>`;
+  }).join('');
+
+  return `<section class="panel resumen-mes">${cabecera}<ul class="cambios">${filas}</ul></section>`;
 }

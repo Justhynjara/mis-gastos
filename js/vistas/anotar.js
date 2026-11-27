@@ -1,7 +1,7 @@
 // Pantalla principal: anotar un gasto en pocos toques.
 import { listar, guardar, leerAjustes, guardarAjustes, uid } from '../db.js';
 import { parseMonto, formatMonto, hoyLocal, mesDe, totalMes, fijosPendientes,
-  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia } from '../logica.js';
+  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia, mesAnterior } from '../logica.js';
 import { avisar, esc, MEDIOS, estiloCat } from '../ui.js';
 
 let tecladoFisico = null;
@@ -19,7 +19,9 @@ export async function render(cont) {
     <section class="hero" aria-label="Resumen del mes">
       <div class="hero-cab"><span>Gastado en ${nombreMes(mes, false)}</span>${necesitaRespaldo(ajustes.ultimoRespaldo, hoy) && movs.length > 0 ? '<a class="marca" href="#ajustes">● Respalda tus datos</a>' : '<span class="marca">Mis Gastos</span>'}</div>
       <div class="hero-fila"><div class="hero-total" id="total"></div><div class="hero-barras" id="barras" aria-hidden="true"></div></div>
-      <div class="hero-pie"><span id="tarjeta-mini"></span><a href="#resumen">Ver detalle ›</a></div>
+      <div class="hero-pie"><span id="tarjeta-mini"></span>${Number(hoy.slice(8)) <= 7 && totalMes(movs, mesAnterior(mes)) > 0
+        ? `<a href="#resumen" data-mes="${mesAnterior(mes)}" class="resumen-listo">Resumen de ${nombreMes(mesAnterior(mes), false)} ›</a>`
+        : '<a href="#resumen">Ver detalle ›</a>'}</div>
     </section>
     <div class="monto vacio" id="monto" aria-live="polite">$0</div>
     <div class="monto-sub" id="monto-sub">Elige una categoría</div>
@@ -45,6 +47,10 @@ export async function render(cont) {
     <div id="pendientes" class="pendientes"></div>`;
 
   const $ = (s) => cont.querySelector(s);
+
+  cont.querySelector('.resumen-listo')?.addEventListener('click', (e) => {
+    sessionStorage.setItem('mesResumen', e.currentTarget.dataset.mes);
+  });
 
   function pintar() {
     const monto = parseMonto(estado.digitos);

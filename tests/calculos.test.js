@@ -85,3 +85,27 @@ test('proyeccionMes extrapola el ritmo diario', () => {
   assert.equal(proyeccionMes(0, 10, 30), 0);
   assert.equal(proyeccionMes(1000, 0, 30), 1000);
 });
+
+import { compararCategorias } from '../js/logica.js';
+
+test('compararCategorias calcula variación por categoría vs mes anterior', () => {
+  const movs = [
+    g(18000, 'luz', '2026-10-10', { consumo: 100 }), g(24120, 'luz', '2026-11-10', { consumo: 120 }),
+    g(30000, 'combustible', '2026-10-05'), g(15000, 'combustible', '2026-11-05'),
+    g(12000, 'salud', '2026-11-02'),
+    g(8000, 'gym', '2026-10-01'),
+    pago(50000, '2026-11-15'),
+  ];
+  const r = compararCategorias(movs, '2026-11');
+  const por = Object.fromEntries(r.map((x) => [x.categoriaId, x]));
+  assert.deepEqual(por.luz, { categoriaId: 'luz', actual: 24120, anterior: 18000, diferencia: 6120,
+    variacionPct: 34, consumoActual: 120, consumoAnterior: 100, variacionConsumoPct: 20 });
+  assert.equal(por.combustible.variacionPct, -50);
+  assert.equal(por.salud.variacionPct, null);
+  assert.equal(por.salud.anterior, 0);
+  assert.equal(por.gym.actual, 0);
+  assert.equal(por.gym.variacionPct, -100);
+  assert.equal(por.combustible.variacionConsumoPct, null);
+  // ordenado por el tamaño del cambio en pesos
+  assert.deepEqual(r.map((x) => x.categoriaId), ['combustible', 'salud', 'gym', 'luz']);
+});

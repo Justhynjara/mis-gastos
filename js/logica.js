@@ -138,3 +138,41 @@ export function proyeccionMes(total, diaActual, diasMes) {
   if (diaActual <= 0) return total;
   return Math.round((total / diaActual) * diasMes);
 }
+
+const pctEntero = (actual, anterior) =>
+  anterior > 0 ? Math.round(((actual - anterior) / anterior) * 100) : null;
+
+/**
+ * Compara cada categoría del mes con el mes anterior.
+ * Devuelve [{categoriaId, actual, anterior, diferencia, variacionPct, consumoActual,
+ * consumoAnterior, variacionConsumoPct}], ordenado por el tamaño del cambio en pesos.
+ * variacionPct es null si el mes anterior no tuvo gasto en esa categoría.
+ */
+export function compararCategorias(movs, mes) {
+  const previo = mesAnterior(mes);
+  const datos = new Map();
+  for (const m of movs) {
+    if (m.tipo !== 'gasto') continue;
+    const mm = mesDe(m.fecha);
+    if (mm !== mes && mm !== previo) continue;
+    const d = datos.get(m.categoriaId) ?? { actual: 0, anterior: 0, consumoActual: null, consumoAnterior: null };
+    const clave = mm === mes ? 'actual' : 'anterior';
+    d[clave] += m.monto;
+    if (typeof m.consumo === 'number') {
+      const c = mm === mes ? 'consumoActual' : 'consumoAnterior';
+      d[c] = (d[c] ?? 0) + m.consumo;
+    }
+    datos.set(m.categoriaId, d);
+  }
+  return [...datos].map(([categoriaId, d]) => ({
+    categoriaId,
+    actual: d.actual,
+    anterior: d.anterior,
+    diferencia: d.actual - d.anterior,
+    variacionPct: pctEntero(d.actual, d.anterior),
+    consumoActual: d.consumoActual,
+    consumoAnterior: d.consumoAnterior,
+    variacionConsumoPct: d.consumoActual != null && d.consumoAnterior
+      ? pctEntero(d.consumoActual, d.consumoAnterior) : null,
+  })).sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia));
+}
