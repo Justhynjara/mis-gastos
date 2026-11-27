@@ -2,7 +2,7 @@
 import { listar, guardar, borrar, leerAjustes, guardarAjustes, reemplazarTodo, uid } from '../db.js';
 import { formatMonto, parseMonto, hoyLocal } from '../logica.js';
 import { exportar, importar } from '../respaldo.js';
-import { esc, avisar, dialogo, confirmar, MEDIOS, nombreMedio, estiloCat } from '../ui.js';
+import { esc, avisar, dialogo, confirmar, MEDIOS, nombreMedio, estiloCat, aplicarTema, temaActual } from '../ui.js';
 
 export async function render(cont) {
   const [movs, categorias, fijos, ajustes] = await Promise.all([
@@ -10,7 +10,13 @@ export async function render(cont) {
   const cat = (id) => categorias.find((c) => c.id === id) ?? { nombre: 'Sin categoría', icono: '📦' };
   const recargar = () => render(cont);
 
+  const TEMAS = [['sistema', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
   cont.innerHTML = `<h1>Ajustes</h1>
+    <h2>Apariencia</h2>
+    <div class="segmento" id="tema" role="group" aria-label="Apariencia">
+      ${TEMAS.map(([id, n]) => `<button data-tema="${id}" aria-pressed="${temaActual() === id}">${n}</button>`).join('')}
+    </div>
+    <p class="suave" style="font-size:.8rem;margin-top:6px">Automático sigue el modo claro u oscuro de tu celular.</p>
     <h2>Copia de seguridad</h2>
     <section class="panel">
       <p>Tus datos se guardan solo en este celular. Descarga una copia de vez en cuando para no perderlos si cambias de teléfono o borras el navegador.</p>
@@ -41,6 +47,13 @@ export async function render(cont) {
     <label>Código de moneda <input id="moneda" value="${esc(ajustes.moneda)}" maxlength="3" style="max-width:8rem"></label>`;
 
   const $ = (s) => cont.querySelector(s);
+
+  $('#tema').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-tema]')?.dataset.tema;
+    if (!t) return;
+    aplicarTema(t);
+    for (const b of cont.querySelectorAll('[data-tema]')) b.setAttribute('aria-pressed', String(b.dataset.tema === t));
+  });
 
   $('#exportar').addEventListener('click', async () => {
     const hoy = hoyLocal();

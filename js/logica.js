@@ -119,3 +119,22 @@ export function necesitaRespaldo(ultimoRespaldo, hoy, dias = 14) {
   if (!ultimoRespaldo) return true;
   return (diaUTC(hoy) - diaUTC(ultimoRespaldo)) / 86400000 > dias;
 }
+
+/** Cantidad de días del mes 'YYYY-MM'. */
+export function diasDelMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  return new Date(Date.UTC(a, m, 0)).getUTCDate();
+}
+
+/** Arreglo con el gasto de cada día del mes (índice 0 = día 1). Los pagos de tarjeta no cuentan. */
+export function gastoPorDia(movs, mes) {
+  const dias = new Array(diasDelMes(mes)).fill(0);
+  for (const m of gastosDelMes(movs, mes)) dias[Number(m.fecha.slice(8)) - 1] += m.monto;
+  return dias;
+}
+
+/** Cuánto se gastaría en el mes si se sigue al ritmo actual. */
+export function proyeccionMes(total, diaActual, diasMes) {
+  if (diaActual <= 0) return total;
+  return Math.round((total / diaActual) * diasMes);
+}

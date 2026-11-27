@@ -9,6 +9,14 @@
   <link rel="icon" href="icons/icono.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icono-192.png">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // Aplica el tema antes de dibujar para evitar un destello claro.
+    (function () {
+      var t = localStorage.getItem('tema') || 'sistema';
+      var o = t === 'oscuro' || (t === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.tema = o ? 'oscuro' : 'claro';
+    })();
+  </script>
 </head>
 <body>
   <main id="app" tabindex="-1"></main>

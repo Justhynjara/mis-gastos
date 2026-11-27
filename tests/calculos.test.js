@@ -61,3 +61,27 @@ test('necesitaRespaldo', () => {
   assert.equal(necesitaRespaldo('2026-11-13', '2026-11-26'), false);
   assert.equal(necesitaRespaldo('2026-11-11', '2026-11-26'), true);
 });
+
+import { gastoPorDia, proyeccionMes, diasDelMes } from '../js/logica.js';
+
+test('diasDelMes', () => {
+  assert.equal(diasDelMes('2026-02'), 28);
+  assert.equal(diasDelMes('2028-02'), 29);
+  assert.equal(diasDelMes('2026-11'), 30);
+});
+
+test('gastoPorDia suma por día e ignora pagos de tarjeta', () => {
+  const movs = [g(1000, 'comida', '2026-11-01'), g(500, 'comida', '2026-11-01'),
+    g(2000, 'gym', '2026-11-30'), pago(9999, '2026-11-02'), g(7, 'gym', '2026-10-01')];
+  const dias = gastoPorDia(movs, '2026-11');
+  assert.equal(dias.length, 30);
+  assert.equal(dias[0], 1500);
+  assert.equal(dias[1], 0);
+  assert.equal(dias[29], 2000);
+});
+
+test('proyeccionMes extrapola el ritmo diario', () => {
+  assert.equal(proyeccionMes(30000, 10, 30), 90000);
+  assert.equal(proyeccionMes(0, 10, 30), 0);
+  assert.equal(proyeccionMes(1000, 0, 30), 1000);
+});

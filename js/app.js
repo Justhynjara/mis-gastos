@@ -1,6 +1,9 @@
 // Arranque y navegación por hash (#anotar, #resumen, #cuentas, #tarjeta, #ajustes).
 import { sembrarSiVacio } from './semilla.js';
 import { hoyLocal } from './logica.js';
+import { aplicarTema } from './ui.js';
+
+aplicarTema();
 
 const VISTAS = {
   anotar: () => import('./vistas/anotar.js'),

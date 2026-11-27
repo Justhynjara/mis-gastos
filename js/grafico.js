@@ -15,7 +15,7 @@ export function anillo(datos, { tam = 220, grosor = 22, separacion = 2.5 } = {})
   const c = tam / 2;
   const circ = 2 * Math.PI * r;
   const total = datos.reduce((s, d) => s + d.valor, 0);
-  svg.append(el('circle', { cx: c, cy: c, r, fill: 'none', stroke: '#DFE3EA', 'stroke-width': grosor }));
+  svg.append(el('circle', { cx: c, cy: c, r, fill: 'none', style: 'stroke:var(--hundido)', 'stroke-width': grosor }));
   if (total <= 0) return svg;
   let acumulado = 0;
   const hueco = datos.length > 1 ? separacion : 0;
@@ -79,10 +79,10 @@ export function area(datos, { ancho = 320, alto = 110, color = '#14213D' } = {})
     if (d.valor != null) {
       if (ultimo) svg.append(el('circle', { cx: x(i), cy: y(d.valor), r: 7, fill: color, 'fill-opacity': .15 }));
       svg.append(el('circle', { cx: x(i), cy: y(d.valor), r: ultimo ? 4 : 2.8,
-        fill: ultimo ? color : '#fff', stroke: color, 'stroke-width': 1.8 }));
+        fill: color, style: ultimo ? '' : 'fill:var(--superficie)', stroke: color, 'stroke-width': 1.8 }));
     }
     const t = el('text', { x: x(i), y: alto - 5, 'text-anchor': 'middle' });
-    if (ultimo) t.setAttribute('style', 'fill:#14213D;font-weight:650');
+    if (ultimo) t.setAttribute('style', 'fill:var(--tinta);font-weight:650');
     t.textContent = d.etiqueta;
     svg.append(t);
   });

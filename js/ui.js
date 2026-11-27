@@ -104,3 +104,18 @@ export async function editarMovimiento(mov, categorias) {
   }
   return null;
 }
+
+// ---------- Tema claro / oscuro ----------
+const consultaOscuro = matchMedia('(prefers-color-scheme: dark)');
+let temaElegido = localStorage.getItem('tema') || 'sistema';
+
+/** Aplica el tema: 'sistema' (sigue al celular), 'claro' u 'oscuro'. */
+export function aplicarTema(tema = temaElegido) {
+  temaElegido = tema;
+  localStorage.setItem('tema', tema);
+  const oscuro = tema === 'oscuro' || (tema === 'sistema' && consultaOscuro.matches);
+  document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', oscuro ? '#0D1524' : '#ECEEF2');
+}
+export const temaActual = () => temaElegido;
+consultaOscuro.addEventListener('change', () => { if (temaElegido === 'sistema') aplicarTema('sistema'); });

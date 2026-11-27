@@ -1,7 +1,7 @@
 // Pantalla principal: anotar un gasto en pocos toques.
 import { listar, guardar, leerAjustes, guardarAjustes, uid } from '../db.js';
 import { parseMonto, formatMonto, hoyLocal, mesDe, totalMes, fijosPendientes,
-  necesitaRespaldo, nombreMes, saldoTarjeta } from '../logica.js';
+  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia } from '../logica.js';
 import { avisar, esc, MEDIOS, estiloCat } from '../ui.js';
 
 let tecladoFisico = null;
@@ -15,9 +15,10 @@ export async function render(cont) {
   const estado = { digitos: '', categoriaId: null, medio: ajustes.ultimoMedio, fijoId: null };
 
   cont.innerHTML = `
+    <header class="saludo"><b>${saludo()}</b><span>${fechaLarga()}</span></header>
     <section class="hero" aria-label="Resumen del mes">
       <div class="hero-cab"><span>Gastado en ${nombreMes(mes, false)}</span>${necesitaRespaldo(ajustes.ultimoRespaldo, hoy) && movs.length > 0 ? '<a class="marca" href="#ajustes">● Respalda tus datos</a>' : '<span class="marca">Mis Gastos</span>'}</div>
-      <div class="hero-total" id="total"></div>
+      <div class="hero-fila"><div class="hero-total" id="total"></div><div class="hero-barras" id="barras" aria-hidden="true"></div></div>
       <div class="hero-pie"><span id="tarjeta-mini"></span><a href="#resumen">Ver detalle ›</a></div>
     </section>
     <div class="monto vacio" id="monto" aria-live="polite">$0</div>
@@ -65,7 +66,15 @@ export async function render(cont) {
   }
 
   function pintarTotales() {
-    $('#total').textContent = formatMonto(totalMes(movs, mes), ajustes.moneda);
+    animarMonto($('#total'), totalMes(movs, mes), ajustes.moneda);
+    const dias = gastoPorDia(movs, mes);
+    const maxDia = Math.max(1, ...dias);
+    const diaHoy = Number(hoy.slice(8));
+    $('#barras').innerHTML = dias.map((v, i) => {
+      const clase = i + 1 === diaHoy ? 'hoy' : i + 1 > diaHoy ? 'futuro' : '';
+      const alto = v ? Math.max(14, (v / maxDia) * 100) : 7;
+      return `<i class="${clase}" style="height:${alto}%"></i>`;
+    }).join('');
     const saldo = saldoTarjeta(movs);
     $('#tarjeta-mini').innerHTML = saldo > 0
       ? `Tarjeta: <b>${formatMonto(saldo, ajustes.moneda)}</b>`
@@ -136,6 +145,7 @@ export async function render(cont) {
     $('#guardar').disabled = true;
     await guardar('movimientos', mov);
     await guardarAjustes({ ultimoMedio: estado.medio });
+    navigator.vibrate?.(12);
     avisar(`Guardado: ${formatMonto(monto, ajustes.moneda)}`);
     if (hoyLocal() !== hoy) { render(cont); return; } // cambió el día o el mes: redibujar todo
     movs.push(mov);
@@ -147,4 +157,32 @@ export async function render(cont) {
   pintar();
   pintarTotales();
   cont.focus();
+}
+
+function saludo(h = new Date().getHours()) {
+  return h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
+}
+
+function fechaLarga(d = new Date()) {
+  return d.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+let ultimoTotal = null;
+/** Cuenta hacia arriba hasta el monto (salvo que el celular pida reducir movimiento). */
+function animarMonto(el, valor, moneda) {
+  const desde = ultimoTotal ?? 0;
+  ultimoTotal = valor;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || desde === valor) {
+    el.textContent = formatMonto(valor, moneda);
+    return;
+  }
+  const inicio = performance.now();
+  const dur = desde === 0 ? 700 : 350;
+  const paso = (t) => {
+    const p = Math.min(1, (t - inicio) / dur);
+    const e = 1 - Math.pow(1 - p, 3);
+    el.textContent = formatMonto(Math.round(desde + (valor - desde) * e), moneda);
+    if (p < 1) requestAnimationFrame(paso);
+  };
+  requestAnimationFrame(paso);
 }

@@ -1,7 +1,7 @@
 // Service worker: guarda los archivos de la app para que funcione sin internet.
 // Estrategia "red primero": con internet siempre trae la versión nueva (y la guarda);
 // sin internet usa la copia guardada. Así nunca queda pegada en una versión vieja.
-const VERSION = 'gastos-v3';
+const VERSION = 'gastos-v4';
 const ARCHIVOS = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icono.svg', 'icons/icono-192.png', 'icons/icono-512.png',
