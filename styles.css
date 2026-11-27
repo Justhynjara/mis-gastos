@@ -386,3 +386,42 @@ dialog h2 { font: 700 1.2rem/1.2 var(--display); margin: 0 0 14px; }
 .progreso i { display: block; height: 100%; border-radius: 3px; background: var(--oro); }
 .cuotas-lista .item { align-items: flex-start; }
 .cuotas-lista .txt { white-space: normal; }
+
+/* Evita el zoom por doble toque al presionar rápido los botones (el teclado sobre todo) */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+button, a, select, input, label { touch-action: manipulation; }
+.teclado, .teclado button { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* iOS agranda la pantalla al tocar un campo con letra menor a 16px */
+input, select { font-size: 16px; }
+.pildora { font-size: 13px; }
+.enlace { white-space: nowrap; }
+.pildora { padding-top: 5px; padding-bottom: 5px; }
+
+/* Ingresos y presupuesto en Anotar */
+.mas-ingreso {
+  border: 0; border-radius: 999px; padding: 4px 11px; font-size: .78rem; font-weight: 650;
+  background: rgba(214, 179, 110, .18); color: var(--oro); box-shadow: inset 0 0 0 1px rgba(214, 179, 110, .45);
+}
+.hero-pie .marca { color: var(--oro); font-weight: 650; text-decoration: none; }
+.monto-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
+.monto-sub.alerta { color: var(--rojo); font-weight: 600; }
+.pendiente.ingreso .txt small { color: var(--verde); font-weight: 650; }
+#aviso { max-width: calc(100vw - 32px); white-space: normal; text-align: center; }
+
+/* Balance del mes y presupuestos */
+.balance { padding: 16px 18px 14px; }
+.balance-fila { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.balance-fila small { display: block; color: var(--suave); font-size: .72rem; font-weight: 550; }
+.balance-fila .num { font-size: 1.05rem; font-weight: 700; white-space: nowrap; }
+.num.ingreso { color: var(--verde); }
+.num.peligro { color: var(--rojo); }
+.progreso.grande { height: 8px; border-radius: 4px; margin: 12px 0 8px; }
+.progreso i.cerca { background: #E2A400; }
+.progreso i.excedido { background: var(--rojo); }
+.lista .txt .progreso { margin-top: 6px; }
+.lista .item .txt { white-space: normal; }
+.pestanas a { position: relative; }
+.pestanas a.con-aviso::after {
+  content: ""; position: absolute; top: 9px; right: calc(50% - 16px); width: 8px; height: 8px; border-radius: 50%;
+  background: var(--oro); box-shadow: 0 0 0 2px var(--superficie);
+}

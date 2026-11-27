@@ -29,6 +29,16 @@ export async function render(cont) {
       </div>
     </section>
 
+    <h2>Sueldo</h2>
+    <form class="panel opciones" id="sueldo">
+      <p class="suave" style="margin:0;font-size:.85rem">Cada mes aparecerá como pendiente en Anotar para que lo confirmes con un toque.</p>
+      <div style="display:grid;grid-template-columns:1fr 110px;gap:10px">
+        <label>Monto mensual <input name="monto" inputmode="numeric" value="${ajustes.sueldo?.monto || ''}" placeholder="$0"></label>
+        <label>Día de pago <input name="dia" type="number" min="1" max="31" inputmode="numeric" value="${ajustes.sueldo?.dia || ''}" placeholder="30"></label>
+      </div>
+      <button class="secundario">Guardar sueldo</button>
+    </form>
+
     <h2>Tarjetas de crédito</h2>
     <ul class="lista">${tarjetasDe(ajustes).map((t) => `<li><button class="fila" data-tarjeta="${esc(t.id)}" style="--c:#C9A45C">
       <span class="ico" aria-hidden="true">💳</span>
@@ -47,7 +57,7 @@ export async function render(cont) {
     <h2>Categorías</h2>
     <ul class="lista">${categorias.map((c) => `<li><button class="fila" data-cat="${esc(c.id)}" ${estiloCat(c.id)}>
       <span class="ico" aria-hidden="true">${esc(c.icono)}</span>
-      <span class="txt">${esc(c.nombre)}${c.servicio ? `<small>Cuenta básica${c.unidad ? ` (${esc(c.unidad)})` : ''}</small>` : ''}</span>
+      <span class="txt">${esc(c.nombre)}${c.servicio || c.presupuesto ? `<small>${[c.servicio ? `Cuenta básica${c.unidad ? ` (${esc(c.unidad)})` : ''}` : '', c.presupuesto ? `Presupuesto ${formatMonto(c.presupuesto, ajustes.moneda)}` : ''].filter(Boolean).join(' · ')}</small>` : ''}</span>
       </button></li>`).join('')}</ul>
     <p><button class="secundario" id="nueva-cat">Agregar categoría</button></p>
 
@@ -72,6 +82,7 @@ export async function render(cont) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     await guardarAjustes({ ultimoRespaldo: hoy });
+    document.querySelector('.pestanas a[data-ruta="ajustes"]')?.classList.remove('con-aviso');
     avisar('Copia descargada');
     recargar();
   });
@@ -95,6 +106,16 @@ export async function render(cont) {
     } catch {
       avisar('No se pudo restaurar la copia; tus datos no cambiaron');
     }
+    recargar();
+  });
+
+  $('#sueldo').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const monto = parseMonto(f.get('monto'));
+    const dia = Math.min(31, Math.max(1, parseInt(f.get('dia'), 10) || 1));
+    await guardarAjustes({ sueldo: monto ? { monto, dia } : null });
+    avisar(monto ? 'Sueldo guardado' : 'Sueldo quitado');
     recargar();
   });
 
@@ -185,6 +206,7 @@ export async function render(cont) {
         <label style="display:flex;align-items:center;gap:8px;color:inherit"><input type="checkbox" name="servicio" ${c.servicio ? 'checked' : ''} style="width:auto">
           Es una cuenta básica (aparece en Cuentas)</label>
         <label>Unidad de consumo (opcional) <input name="unidad" value="${esc(c.unidad ?? '')}" placeholder="kWh, m³" maxlength="8"></label>
+        <label>Presupuesto mensual (opcional) <input name="presupuesto" inputmode="numeric" value="${c.presupuesto || ''}" placeholder="Sin límite"></label>
         <p class="peligro" id="error" hidden></p>
       </div>
       <div class="acciones">
@@ -196,7 +218,8 @@ export async function render(cont) {
       const f = new FormData(e.target);
       const servicio = f.get('servicio') === 'on';
       datos = { ...c, nombre: f.get('nombre').trim(), icono: f.get('icono').trim() || '🏷️',
-        servicio, unidad: servicio ? (f.get('unidad').trim() || null) : null };
+        servicio, unidad: servicio ? (f.get('unidad').trim() || null) : null,
+        presupuesto: parseMonto(f.get('presupuesto')) };
     }));
     if (r === 'guardar' && datos?.nombre) { await guardar('categorias', datos); avisar('Categoría guardada'); }
     if (r === 'borrar') {

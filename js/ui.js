@@ -48,8 +48,23 @@ export function dialogo(html, alAbrir) {
     const d = document.createElement('dialog');
     d.innerHTML = `<form method="dialog">${html}</form>`;
     document.body.append(d);
-    d.addEventListener('close', () => { ok(d.returnValue || null); d.remove(); });
+    let hecho = false;
+    const terminar = (valor) => {
+      if (hecho) return;
+      hecho = true;
+      if (d.open) d.close();
+      d.remove();
+      ok(valor || null);
+    };
     alAbrir?.(d);
+    // Se resuelve al enviar el formulario (no solo con el evento 'close', que algunos
+    // navegadores no disparan de forma confiable). Corre después de los demás listeners,
+    // así respeta un preventDefault por datos inválidos.
+    d.querySelector('form').addEventListener('submit', (e) => {
+      queueMicrotask(() => { if (!e.defaultPrevented) terminar(e.submitter?.value ?? d.returnValue); });
+    });
+    d.addEventListener('cancel', () => terminar(null));
+    d.addEventListener('close', () => terminar(d.returnValue));
     d.showModal();
   });
 }
@@ -142,4 +157,49 @@ export function tarjetasDe(ajustes) {
 export function nombreTarjeta(ajustes, id) {
   const lista = tarjetasDe(ajustes);
   return (lista.find((t) => t.id === (id || TARJETA_DEFECTO.id)) ?? lista[0]).nombre;
+}
+
+// ---------- Ingresos ----------
+export const ORIGENES = [{ id: 'sueldo', nombre: 'Sueldo' }, { id: 'extra', nombre: 'Ingreso extra' }];
+export const MEDIOS_INGRESO = [{ id: 'transferencia', nombre: 'Transferencia' }, { id: 'efectivo', nombre: 'Efectivo' }];
+
+/**
+ * Formulario para registrar (o editar) un ingreso. inicial puede traer monto, origen, medio, fecha, nota, id.
+ * Resuelve 'guardado', 'borrado' o null.
+ */
+export async function formularioIngreso(inicial = {}) {
+  const editando = Boolean(inicial.id);
+  const v = { monto: '', origen: 'extra', medio: 'transferencia', fecha: inicial.fecha, nota: '', ...inicial };
+  let datos = null;
+  const opc = (lista, sel) => lista.map((o) => `<option value="${o.id}" ${o.id === sel ? 'selected' : ''}>${o.nombre}</option>`).join('');
+  const r = await dialogo(`<h2 style="margin-top:0">${editando ? 'Editar ingreso' : 'Nuevo ingreso'}</h2>
+    <div class="opciones">
+      <label>Monto <input name="monto" inputmode="numeric" value="${v.monto || ''}" placeholder="$0" required></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label>Tipo <select name="origen">${opc(ORIGENES, v.origen)}</select></label>
+        <label>Cómo llegó <select name="medio">${opc(MEDIOS_INGRESO, v.medio)}</select></label>
+      </div>
+      <label>Fecha <input name="fecha" type="date" value="${esc(v.fecha)}" required></label>
+      <label>Nota (opcional) <input name="nota" value="${esc(v.nota)}" placeholder="Bono, venta, devolución…" maxlength="80"></label>
+      <p class="peligro" id="error" hidden>Escribe un monto mayor a 0.</p>
+    </div>
+    <div class="acciones">
+      ${editando ? '<button class="secundario peligro" value="borrar" formnovalidate>Borrar</button>' : ''}
+      <button class="secundario" value="cancelar" formnovalidate>Cancelar</button>
+      <button class="secundario" value="guardar">${editando ? 'Guardar cambios' : 'Agregar ingreso'}</button>
+    </div>`, (d) => d.querySelector('form').addEventListener('submit', (e) => {
+    if (e.submitter?.value !== 'guardar') return;
+    const f = new FormData(e.target);
+    const monto = parseMonto(f.get('monto'));
+    if (!monto) { e.preventDefault(); d.querySelector('#error').hidden = false; return; }
+    datos = { id: v.id || crypto.randomUUID(), tipo: 'ingreso', monto, categoriaId: null,
+      origen: f.get('origen'), medio: f.get('medio'), fecha: f.get('fecha'), nota: f.get('nota').trim(),
+      consumo: null, fijoId: null };
+  }));
+  if (r === 'guardar' && datos) { await guardar('movimientos', datos); return 'guardado'; }
+  if (r === 'borrar' && await confirmar('¿Borrar este ingreso? No se puede deshacer.', 'Borrar')) {
+    await borrar('movimientos', v.id);
+    return 'borrado';
+  }
+  return null;
 }

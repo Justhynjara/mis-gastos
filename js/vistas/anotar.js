@@ -1,8 +1,9 @@
 // Pantalla principal: anotar un gasto en pocos toques.
 import { listar, guardar, leerAjustes, guardarAjustes, uid } from '../db.js';
 import { parseMonto, formatMonto, hoyLocal, mesDe, totalMes, fijosPendientes,
-  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia, mesAnterior, expandirCuotas } from '../logica.js';
-import { avisar, esc, MEDIOS, estiloCat, tarjetasDe } from '../ui.js';
+  necesitaRespaldo, nombreMes, saldoTarjeta, gastoPorDia, mesAnterior, expandirCuotas, balanceMes,
+  sueldoPendiente, estadoPresupuestos } from '../logica.js';
+import { avisar, esc, MEDIOS, estiloCat, tarjetasDe, formularioIngreso } from '../ui.js';
 
 let tecladoFisico = null;
 
@@ -21,7 +22,7 @@ export async function render(cont) {
   cont.innerHTML = `
     <header class="saludo"><b>${saludo()}</b><span>${fechaLarga()}</span></header>
     <section class="hero" aria-label="Resumen del mes">
-      <div class="hero-cab"><span>Gastado en ${nombreMes(mes, false)}</span>${necesitaRespaldo(ajustes.ultimoRespaldo, hoy) && movs.length > 0 ? '<a class="marca" href="#ajustes">● Respalda tus datos</a>' : '<span class="marca">Mis Gastos</span>'}</div>
+      <div class="hero-cab"><span>Gastado en ${nombreMes(mes, false)}</span><button class="mas-ingreso" id="mas-ingreso">＋ Ingreso</button></div>
       <div class="hero-fila"><div class="hero-total" id="total"></div><div class="hero-barras" id="barras" aria-hidden="true"></div></div>
       <div class="hero-pie"><span id="tarjeta-mini"></span>${Number(hoy.slice(8)) <= 7 && totalMes(movs, mesAnterior(mes)) > 0
         ? `<a href="#resumen" data-mes="${mesAnterior(mes)}" class="resumen-listo">Resumen de ${nombreMes(mesAnterior(mes), false)} ›</a>`
@@ -60,6 +61,10 @@ export async function render(cont) {
 
   const $ = (s) => cont.querySelector(s);
 
+  // Recordatorio de respaldo: un punto dorado en la pestaña Ajustes.
+  document.querySelector('.pestanas a[data-ruta="ajustes"]')
+    ?.classList.toggle('con-aviso', necesitaRespaldo(ajustes.ultimoRespaldo, hoy) && movs.length > 0);
+
   $('#cuotas').addEventListener('change', (e) => { estado.cuotas = Number(e.target.value); pintar(); });
   $('#tarjeta')?.addEventListener('change', (e) => { estado.tarjetaId = e.target.value; pintar(); });
 
@@ -88,6 +93,13 @@ export async function render(cont) {
     if (cat && esCredito && estado.cuotas > 1 && monto) {
       sub += ` · ${estado.cuotas} cuotas de ${formatMonto(Math.floor(monto / estado.cuotas), ajustes.moneda)}`;
     }
+    $('#monto-sub').classList.remove('alerta');
+    const pres = cat && estadoPresupuestos(movsV(), [cat], mes)[0];
+    if (pres) {
+      const restante = pres.restante - (monto ?? 0);
+      if (restante >= 0) sub += ` · quedan ${formatMonto(restante, ajustes.moneda)}`;
+      else { sub += ` · te pasas por ${formatMonto(-restante, ajustes.moneda)}`; $('#monto-sub').classList.add('alerta'); }
+    }
     $('#monto-sub').textContent = sub;
     $('#consumo-l').hidden = !cat?.servicio;
     $('#consumo-t').textContent = `Consumo${cat?.unidad ? ` (${cat.unidad})` : ''}`;
@@ -105,13 +117,20 @@ export async function render(cont) {
       return `<i class="${clase}" style="height:${alto}%"></i>`;
     }).join('');
     const saldo = saldoTarjeta(movs);
-    $('#tarjeta-mini').innerHTML = saldo > 0
-      ? `Tarjeta: <b>${formatMonto(saldo, ajustes.moneda)}</b>`
-      : 'Tarjeta al día';
+    const bal = balanceMes(movsV(), mes);
+    if ($('#tarjeta-mini')) {
+      $('#tarjeta-mini').innerHTML = bal.ingresos > 0
+        ? (bal.balance >= 0 ? `Te quedan <b>${formatMonto(bal.balance, ajustes.moneda)}</b>` : `Gastaste <b>${formatMonto(-bal.balance, ajustes.moneda)}</b> de más`)
+        : saldo > 0 ? `Tarjeta: <b>${formatMonto(saldo, ajustes.moneda)}</b>` : 'Tarjeta al día';
+    }
     const pend = fijosPendientes(fijos, movs, mes);
-    $('#pendientes').innerHTML = pend.length === 0
+    const sueldo = sueldoPendiente(ajustes.sueldo, movs, mes);
+    const chipSueldo = sueldo ? `<button class="pendiente ingreso" data-sueldo style="--c:#1F7A5C">
+          <span class="ico" aria-hidden="true">💼</span>
+          <span class="txt">Sueldo<small class="num">+${formatMonto(sueldo.monto, ajustes.moneda)}</small></span></button>` : '';
+    $('#pendientes').innerHTML = pend.length === 0 && !sueldo
       ? `<p class="suave">${fijos.length ? 'Todos los fijos de este mes están anotados.' : 'Agrega en Ajustes lo que pagas cada mes (gym, streaming, luz…) y aparecerá aquí.'}</p>`
-      : pend.map((f) => {
+      : chipSueldo + pend.map((f) => {
         const c = categorias.find((x) => x.id === f.categoriaId);
         return `<button class="pendiente" data-fijo="${esc(f.id)}" ${estiloCat(f.categoriaId)}>
           <span class="ico" aria-hidden="true">${esc(c?.icono ?? '📦')}</span>
@@ -139,7 +158,17 @@ export async function render(cont) {
     $('#opciones').hidden = !abierto;
     $('#mas').setAttribute('aria-expanded', String(abierto));
   });
-  $('#pendientes').addEventListener('click', (e) => {
+  $('#mas-ingreso').addEventListener('click', async () => {
+    if (await formularioIngreso({ fecha: hoyLocal() }) === 'guardado') { avisar('Ingreso agregado'); render(cont); }
+  });
+  $('#pendientes').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-sueldo]')) {
+      const s = sueldoPendiente(ajustes.sueldo, movs, mes);
+      const fecha = hoy < s.fecha ? hoy : s.fecha;
+      if (await formularioIngreso({ monto: s.monto, origen: 'sueldo', medio: 'transferencia', fecha,
+        nota: `Sueldo de ${nombreMes(mes, false)}` }) === 'guardado') { avisar('Sueldo registrado'); render(cont); }
+      return;
+    }
     const f = fijos.find((x) => x.id === e.target.closest('[data-fijo]')?.dataset.fijo);
     if (!f) return;
     Object.assign(estado, { digitos: String(f.montoSugerido || ''), categoriaId: f.categoriaId,
@@ -177,9 +206,13 @@ export async function render(cont) {
     await guardar('movimientos', mov);
     await guardarAjustes({ ultimoMedio: estado.medio, ...(credito ? { ultimaTarjeta: estado.tarjetaId } : {}) });
     navigator.vibrate?.(12);
-    avisar(`Guardado: ${formatMonto(monto, ajustes.moneda)}`);
-    if (hoyLocal() !== hoy) { render(cont); return; } // cambió el día o el mes: redibujar todo
     movs.push(mov);
+    const cat = categorias.find((c) => c.id === mov.categoriaId);
+    const pres = estadoPresupuestos(movsV(), [cat], mesDe(fecha))[0];
+    avisar(pres?.excedido
+      ? `Guardado. Te pasaste del presupuesto de ${cat.nombre} por ${formatMonto(-pres.restante, ajustes.moneda)}`
+      : `Guardado: ${formatMonto(monto, ajustes.moneda)}`);
+    if (hoyLocal() !== hoy) { render(cont); return; } // cambió el día o el mes: redibujar todo
     Object.assign(estado, { digitos: '', categoriaId: null, fijoId: null, cuotas: 1 });
     $('#nota').value = ''; $('#consumo').value = ''; $('#fecha').value = hoy;
     pintar(); pintarTotales();

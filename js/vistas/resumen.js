@@ -1,8 +1,10 @@
 // Resumen del mes: anillo por categoría, ranking y lista de movimientos.
 import { listar, leerAjustes } from '../db.js';
 import { formatMonto, hoyLocal, mesDe, mesAnterior, mesSiguiente, nombreMes,
-  totalMes, totalesPorCategoria, diasDelMes, proyeccionMes, compararCategorias, expandirCuotas } from '../logica.js';
-import { esc, nombreMedio, editarMovimiento, avisar, colorCategoria, estiloCat, tarjetasDe, nombreTarjeta } from '../ui.js';
+  totalMes, totalesPorCategoria, diasDelMes, proyeccionMes, compararCategorias, expandirCuotas, balanceMes,
+  totalIngresos, estadoPresupuestos } from '../logica.js';
+import { esc, nombreMedio, editarMovimiento, avisar, colorCategoria, estiloCat, tarjetasDe, nombreTarjeta,
+  formularioIngreso, MEDIOS_INGRESO } from '../ui.js';
 import { anillo } from '../grafico.js';
 
 let mesVisto = null;
@@ -44,6 +46,9 @@ export async function render(cont) {
       <div class="stat"><small>Gasto más alto</small><span class="num">${fm(mayor.monto)}</span><span class="det">${esc(mayor.nota || cat(mayor.categoriaId).nombre)}</span></div>
     </div>` : '';
 
+  const presupuestos = new Map(estadoPresupuestos(movs, categorias, mes).map((p) => [p.categoriaId, p]));
+  const hayPresupuestos = categorias.some((c) => c.presupuesto > 0);
+
   cont.innerHTML = `
     <div class="mes-nav">
       <button id="ant" aria-label="Mes anterior">‹</button>
@@ -53,15 +58,25 @@ export async function render(cont) {
     <div class="dona-caja" id="dona">
       <div class="dona-centro"><span class="num">${fm(total)}</span><small>${comparacion || 'gastado este mes'}</small></div>
     </div>
+    ${panelBalance(movs, mes, fm)}
     ${stats}
     ${resumenMensual(movs, mes, esActual, cat, fm)}
     ${totales.length === 0 ? '<p class="vacio-lista">No hay gastos en este mes. Anota uno en la pestaña Anotar.</p>'
       : `<ul class="lista">${totales.map((t) => `<li><div class="item" ${estiloCat(t.categoriaId)}>
         <span class="ico" aria-hidden="true">${esc(cat(t.categoriaId).icono)}</span>
-        <span class="txt">${esc(cat(t.categoriaId).nombre)}</span>
-        <span class="pct">${Math.round((t.total / total) * 100)}%</span>
+        <span class="txt">${esc(cat(t.categoriaId).nombre)}${barraPresupuesto(presupuestos.get(t.categoriaId), fm)}</span>
+        ${presupuestos.has(t.categoriaId) ? '' : `<span class="pct">${Math.round((t.total / total) * 100)}%</span>`}
         <span class="num">${fm(t.total)}</span></div></li>`).join('')}</ul>`}
+    ${[...presupuestos.values()].filter((p) => p.gastado === 0).length
+      ? `<p class="suave" style="font-size:.8rem;margin:8px 2px 0">Sin gastos aún en: ${[...presupuestos.values()].filter((p) => p.gastado === 0).map((p) => esc(cat(p.categoriaId).nombre)).join(', ')}.</p>` : ''}
+    <p style="margin:8px 2px 0"><a class="enlace" href="#ajustes" style="text-decoration:none">${hayPresupuestos ? 'Editar presupuestos' : 'Definir presupuestos por categoría'}</a></p>
     ${delMes.length ? `<h2>Movimientos</h2><ul class="lista" id="movs">${delMes.map((m) => {
+      if (m.tipo === 'ingreso') {
+        return `<li><button class="fila" data-id="${esc(m.id)}" aria-label="Editar ingreso" style="--c:#1F7A5C">
+        <span class="ico" aria-hidden="true">${m.origen === 'sueldo' ? '💼' : '💵'}</span>
+        <span class="txt">${esc(m.nota || (m.origen === 'sueldo' ? 'Sueldo' : 'Ingreso extra'))}<small>${Number(m.fecha.slice(8))} de ${nombreMes(mes, false)} · ${MEDIOS_INGRESO.find((x) => x.id === m.medio)?.nombre ?? ''}</small></span>
+        <span class="num ingreso">+${fm(m.monto)}</span></button></li>`;
+      }
       const esPago = m.tipo === 'pago_tarjeta';
       const c = esPago ? { nombre: 'Pago de tarjeta', icono: '💳' } : cat(m.categoriaId);
       const d = Number(m.fecha.slice(8));
@@ -81,7 +96,7 @@ export async function render(cont) {
     const virtual = movs.find((m) => m.id === e.target.closest('[data-id]')?.dataset.id);
     const mov = virtual && movsRaw.find((m) => m.id === (virtual.origenId ?? virtual.id));
     if (!mov) return;
-    const r = await editarMovimiento(mov, categorias, tarjetasDe(ajustes));
+    const r = mov.tipo === 'ingreso' ? await formularioIngreso(mov) : await editarMovimiento(mov, categorias, tarjetasDe(ajustes));
     if (r) { avisar(r === 'borrado' ? 'Borrado' : 'Cambios guardados'); render(cont); }
   });
 }
@@ -140,4 +155,30 @@ function resumenMensual(movs, mes, esActual, cat, fm) {
   }).join('');
 
   return `<section class="panel resumen-mes">${cabecera}<ul class="cambios">${filas}</ul></section>`;
+}
+
+/** Ingresos, gastos y cuánto quedó (o faltó) en el mes. */
+function panelBalance(movs, mes, fm) {
+  const b = balanceMes(movs, mes);
+  if (b.ingresos === 0) {
+    return '<p class="vacio-lista" style="margin-bottom:16px;font-size:.85rem">Registra tu sueldo o un ingreso con el botón <b>＋ Ingreso</b> de Anotar para ver cuánto te queda cada mes.</p>';
+  }
+  const ing = totalIngresos(movs, mes);
+  const usado = Math.min(100, Math.round((b.gastos / b.ingresos) * 100));
+  return `<section class="panel balance">
+    <div class="balance-fila">
+      <div><small>Ingresos</small><span class="num ingreso">${fm(b.ingresos)}</span></div>
+      <div><small>Gastos</small><span class="num">${fm(b.gastos)}</span></div>
+      <div><small>${b.balance >= 0 ? 'Te queda' : 'Te faltó'}</small><span class="num ${b.balance >= 0 ? 'ingreso' : 'peligro'}">${fm(Math.abs(b.balance))}</span></div>
+    </div>
+    <span class="progreso grande" role="progressbar" aria-valuenow="${usado}" aria-valuemin="0" aria-valuemax="100" aria-label="Parte de tus ingresos ya gastada"><i style="width:${usado}%" class="${b.balance < 0 ? 'excedido' : ''}"></i></span>
+    <small class="suave">${b.balance >= 0 ? `Ahorras el ${b.ahorroPct}% de lo que ganaste` : 'Gastaste más de lo que ganaste este mes'}${ing.extras > 0 ? ` · incluye ${fm(ing.extras)} de ingresos extra` : ''}</small>
+  </section>`;
+}
+
+/** Barra fina con cuánto se lleva del presupuesto de la categoría. */
+function barraPresupuesto(p, fm) {
+  if (!p) return '';
+  return `<small>${p.excedido ? `Te pasaste por ${fm(-p.restante)}` : `Quedan ${fm(p.restante)} de ${fm(p.presupuesto)}`}</small>
+    <span class="progreso" role="progressbar" aria-valuenow="${Math.min(p.pct, 100)}" aria-valuemin="0" aria-valuemax="100"><i class="${p.excedido ? 'excedido' : p.pct >= 80 ? 'cerca' : ''}" style="width:${Math.min(p.pct, 100)}%"></i></span>`;
 }

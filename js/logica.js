@@ -236,3 +236,41 @@ export function cuotasPendientes(movs, mes) {
   }
   return res;
 }
+
+// ---------- Ingresos y presupuestos ----------
+
+/** Ingresos del mes: {total, sueldo, extras}. */
+export function totalIngresos(movs, mes) {
+  let sueldo = 0; let extras = 0;
+  for (const m of movs) {
+    if (m.tipo !== 'ingreso' || mesDe(m.fecha) !== mes) continue;
+    if (m.origen === 'sueldo') sueldo += m.monto; else extras += m.monto;
+  }
+  return { total: sueldo + extras, sueldo, extras };
+}
+
+/** Balance del mes: ingresos − gastos. ahorroPct es null si no hubo ingresos. */
+export function balanceMes(movs, mes) {
+  const ingresos = totalIngresos(movs, mes).total;
+  const gastos = totalMes(movs, mes);
+  const balance = ingresos - gastos;
+  return { ingresos, gastos, balance, ahorroPct: ingresos > 0 ? Math.round((balance / ingresos) * 100) : null };
+}
+
+/** Sueldo configurado ({monto, dia}) que aún no se registró en el mes, o null. */
+export function sueldoPendiente(sueldo, movs, mes) {
+  if (!sueldo || !(sueldo.monto > 0)) return null;
+  if (movs.some((m) => m.tipo === 'ingreso' && m.origen === 'sueldo' && mesDe(m.fecha) === mes)) return null;
+  const dia = Math.min(Math.max(1, sueldo.dia || 1), diasDelMes(mes));
+  return { monto: sueldo.monto, fecha: `${mes}-${String(dia).padStart(2, '0')}` };
+}
+
+/** Para cada categoría con presupuesto: cuánto se gastó, cuánto queda y el porcentaje usado. */
+export function estadoPresupuestos(movs, categorias, mes) {
+  const totales = new Map(totalesPorCategoria(movs, mes).map((t) => [t.categoriaId, t.total]));
+  return categorias.filter((c) => c.presupuesto > 0).map((c) => {
+    const gastado = totales.get(c.id) ?? 0;
+    return { categoriaId: c.id, presupuesto: c.presupuesto, gastado, restante: c.presupuesto - gastado,
+      pct: Math.round((gastado / c.presupuesto) * 100), excedido: gastado > c.presupuesto };
+  });
+}
