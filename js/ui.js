@@ -26,6 +26,22 @@ export const MEDIOS = [
 ];
 export const nombreMedio = (id) => MEDIOS.find((m) => m.id === id)?.nombre ?? id;
 
+// Color propio de cada categoría (las iniciales tienen uno fijo; las nuevas, uno derivado de su id).
+const COLORES = {
+  combustible: '#D9822B', supermercado: '#2F9E6E', comida: '#E0533D', transporte: '#3A78D8',
+  gym: '#7A5AE0', streaming: '#C2417A', suscripciones: '#14A0B5', luz: '#E2A400',
+  agua: '#2E8FE6', salud: '#2BA889', otros: '#7C8597',
+};
+const PALETA = ['#D9822B', '#2F9E6E', '#E0533D', '#3A78D8', '#7A5AE0', '#C2417A', '#14A0B5', '#8A6B3E'];
+export function colorCategoria(id) {
+  if (COLORES[id]) return COLORES[id];
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETA[h % PALETA.length];
+}
+/** Atributo style con la variable --c del color de la categoría. */
+export const estiloCat = (id) => `style="--c:${colorCategoria(id)}"`;
+
 /** Abre un <dialog> con el HTML dado y resuelve con el value del botón que lo cerró. */
 export function dialogo(html, alAbrir) {
   return new Promise((ok) => {

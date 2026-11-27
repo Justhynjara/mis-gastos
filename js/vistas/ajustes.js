@@ -2,7 +2,7 @@
 import { listar, guardar, borrar, leerAjustes, guardarAjustes, reemplazarTodo, uid } from '../db.js';
 import { formatMonto, parseMonto, hoyLocal } from '../logica.js';
 import { exportar, importar } from '../respaldo.js';
-import { esc, avisar, dialogo, confirmar, MEDIOS, nombreMedio } from '../ui.js';
+import { esc, avisar, dialogo, confirmar, MEDIOS, nombreMedio, estiloCat } from '../ui.js';
 
 export async function render(cont) {
   const [movs, categorias, fijos, ajustes] = await Promise.all([
@@ -23,7 +23,7 @@ export async function render(cont) {
     </section>
 
     <h2>Gastos fijos mensuales</h2>
-    ${fijos.length ? `<ul class="lista">${fijos.map((f) => `<li><button class="fila" data-fijo="${esc(f.id)}">
+    ${fijos.length ? `<ul class="lista">${fijos.map((f) => `<li><button class="fila" data-fijo="${esc(f.id)}" ${estiloCat(f.categoriaId)}>
       <span class="ico" aria-hidden="true">${esc(cat(f.categoriaId).icono)}</span>
       <span class="txt">${esc(f.nombre)}<small>${nombreMedio(f.medio)}</small></span>
       <span class="num">${formatMonto(f.montoSugerido, ajustes.moneda)}</span></button></li>`).join('')}</ul>`
@@ -31,7 +31,7 @@ export async function render(cont) {
     <p><button class="secundario" id="nuevo-fijo">Agregar gasto fijo</button></p>
 
     <h2>Categorías</h2>
-    <ul class="lista">${categorias.map((c) => `<li><button class="fila" data-cat="${esc(c.id)}">
+    <ul class="lista">${categorias.map((c) => `<li><button class="fila" data-cat="${esc(c.id)}" ${estiloCat(c.id)}>
       <span class="ico" aria-hidden="true">${esc(c.icono)}</span>
       <span class="txt">${esc(c.nombre)}${c.servicio ? `<small>Cuenta básica${c.unidad ? ` (${esc(c.unidad)})` : ''}</small>` : ''}</span>
       </button></li>`).join('')}</ul>
