@@ -30,7 +30,7 @@ async function iniciar() {
   }
   addEventListener('hashchange', mostrar);
   await mostrar();
-  if ('serviceWorker' in navigator && location.hostname !== 'localhost') {
+  if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 }
