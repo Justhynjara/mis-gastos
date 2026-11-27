@@ -4,6 +4,8 @@ import { parseMonto, formatMonto, hoyLocal, mesDe, totalMes, fijosPendientes,
   necesitaRespaldo, nombreMes } from '../logica.js';
 import { avisar, esc, MEDIOS } from '../ui.js';
 
+let tecladoFisico = null;
+
 export async function render(cont) {
   const [movs, categorias, fijos, ajustes] = await Promise.all([
     listar('movimientos'), listar('categorias'), listar('fijos'), leerAjustes()]);
@@ -103,29 +105,37 @@ export async function render(cont) {
     $('#monto').scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
-  // Teclado físico en el computador.
-  cont.addEventListener('keydown', (e) => {
-    if (e.target.matches('input')) return;
-    if (/^\d$/.test(e.key)) { cont.querySelector(`[data-tecla="${e.key}"]`)?.click(); }
-    else if (e.key === 'Backspace') { cont.querySelector('[data-tecla="⌫"]').click(); }
-  });
+  // Teclado físico en el computador. Un solo listener vivo: se quita al cambiar de pantalla.
+  tecladoFisico?.abort();
+  tecladoFisico = new AbortController();
+  const { signal } = tecladoFisico;
+  document.addEventListener('keydown', (e) => {
+    if (e.target.matches?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
+    if (/^\d$/.test(e.key)) cont.querySelector(`[data-tecla="${e.key}"]`)?.click();
+    else if (e.key === 'Backspace') cont.querySelector('[data-tecla="⌫"]')?.click();
+  }, { signal });
+  addEventListener('hashchange', () => tecladoFisico?.abort(), { once: true, signal });
 
   $('#guardar').addEventListener('click', async () => {
     const monto = parseMonto(estado.digitos);
     if (!monto || !estado.categoriaId) return;
     const consumoTxt = $('#consumo').value.replace(',', '.').trim();
     const consumo = consumoTxt && !$('#consumo-l').hidden ? Number(consumoTxt) : null;
+    // Si la persona no eligió otra fecha, se usa el día de AHORA (la app puede quedar abierta pasada la medianoche).
+    const elegida = $('#fecha').value;
+    const fecha = elegida && elegida !== hoy ? elegida : hoyLocal();
     const mov = { id: uid(), tipo: 'gasto', monto, categoriaId: estado.categoriaId, medio: estado.medio,
-      fecha: $('#fecha').value || hoy, nota: $('#nota').value.trim(),
+      fecha, nota: $('#nota').value.trim(),
       consumo: Number.isFinite(consumo) ? consumo : null, fijoId: estado.fijoId };
     $('#guardar').disabled = true;
     await guardar('movimientos', mov);
     await guardarAjustes({ ultimoMedio: estado.medio });
+    avisar(`Guardado: ${formatMonto(monto, ajustes.moneda)}`);
+    if (hoyLocal() !== hoy) { render(cont); return; } // cambió el día o el mes: redibujar todo
     movs.push(mov);
     Object.assign(estado, { digitos: '', categoriaId: null, fijoId: null });
     $('#nota').value = ''; $('#consumo').value = ''; $('#fecha').value = hoy;
     pintar(); pintarTotales();
-    avisar(`Guardado: ${formatMonto(monto, ajustes.moneda)}`);
   });
 
   pintar();

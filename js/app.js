@@ -1,5 +1,6 @@
 // Arranque y navegación por hash (#anotar, #resumen, #cuentas, #tarjeta, #ajustes).
 import { sembrarSiVacio } from './semilla.js';
+import { hoyLocal } from './logica.js';
 
 const VISTAS = {
   anotar: () => import('./vistas/anotar.js'),
@@ -30,6 +31,16 @@ async function iniciar() {
   }
   addEventListener('hashchange', mostrar);
   await mostrar();
+  // Al volver a la app (por ejemplo al día siguiente), redibujar para que "hoy" y los totales estén al día.
+  let diaVisto = hoyLocal();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && hoyLocal() !== diaVisto && !document.querySelector('dialog[open]')) {
+      diaVisto = hoyLocal();
+      mostrar();
+    }
+  });
+  // Pide al navegador que no borre los datos por falta de espacio.
+  navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
